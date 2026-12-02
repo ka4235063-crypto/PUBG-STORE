@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PUBG STORE ADMIN</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background: #07110d;
+            color: white;
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 750px;
+            margin: 30px auto;
+        }
+
+        .box {
+            background: #102019;
+            border: 1px solid #19e68c;
+            border-radius: 14px;
+            padding: 22px;
+            margin-bottom: 20px;
+        }
+
+        h1, h2 {
+            color: #19e68c;
+            text-align: center;
+        }
+
+        input, textarea, button {
+            width: 100%;
+            padding: 13px;
+            margin: 8px 0;
+            border-radius: 8px;
+            font-size: 15px;
+        }
+
+        input, textarea {
+            background: #07110d;
+            border: 1px solid #345344;
+            color: white;
+        }
+
+        textarea {
+            min-height: 85px;
+            resize: vertical;
+        }
+
+        button {
+            background: #19e68c;
+            color: #07110d;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button.delete {
+            background: #d93636;
+            color: white;
+        }
+
+        button.logout {
+            background: #444;
+            color: white;
+        }
+
+        .file-item {
+            background: #07110d;
+            border: 1px solid #345344;
+            padding: 15px;
+            border-radius: 10px;
+            margin-top: 12px;
+            overflow-wrap: anywhere;
+        }
+
+        .file-item h3 {
+            color: #19e68c;
+        }
+
+        #message {
+            text-align: center;
+            color: #19e68c;
+            overflow-wrap: anywhere;
+        }
+
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>PUBG STORE</h1>
+
+    <!-- تسجيل الدخول -->
+    <section class="box" id="login-section">
+        <h2>ADMIN LOGIN</h2>
+
+        <form id="login-form">
+            <input
+                type="email"
+                id="email"
+                placeholder="البريد الإلكتروني"
+                required
+            >
+
+            <input
+                type="password"
+                id="password"
+                placeholder="كلمة المرور"
+                required
+            >
+
+            <button type="submit">تسجيل الدخول</button>
+        </form>
+    </section>
+
+    <!-- لوحة الإدارة -->
+    <section id="dashboard" class="hidden">
+
+        <div class="box">
+            <h2>لوحة التحكم</h2>
+
+            <form id="file-form">
+
+                <input
+                    type="text"
+                    id="title"
+                    placeholder="اسم الملف"
+                    required
+                >
+
+                <textarea
+                    id="description"
+                    placeholder="وصف الملف"
+                ></textarea>
+
+                <input
+                    type="text"
+                    id="version"
+                    placeholder="إصدار الملف مثال 1.0"
+                >
+
+                <input
+                    type="url"
+                    id="linkjust_url"
+                    placeholder="رابط LinkJust"
+                    required
+                >
+
+                <button type="submit" id="save-button">
+                    إضافة الملف
+                </button>
+
+                <button
+                    type="button"
+                    id="cancel-edit"
+                    class="logout hidden"
+                >
+                    إلغاء التعديل
+                </button>
+
+            </form>
+
+            <p id="message"></p>
+        </div>
+
+        <div class="box">
+            <h2>الملفات الموجودة</h2>
+            <div id="admin-files">جاري تحميل الملفات...</div>
+        </div>
+
+        <button class="logout" id="logout-button">
+            تسجيل الخروج
+        </button>
+
+    </section>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="supabase.js"></script>
+
+<script>
+
+    const loginSection = document.getElementById("login-section");
+    const dashboard = document.getElementById("dashboard");
+    const message = document.getElementById("message");
+
+    const form = document.getElementById("file-form");
+    const filesContainer = document.getElementById("admin-files");
+
+    let editingId = null;
+
+    async function checkAdmin() {
+
+        const { data: sessionData } =
+            await supabaseClient.auth.getSession();
+
+        const session = sessionData.session;
+
+        if (!session) {
+            showLogin();
+            return;
+        }
+
+        const { data: admin, error } = await supabaseClient
+            .from("admin_users")
+            .select("user_id")
+            .eq("user_id", session.user.id)
+            .maybeSingle();
+
+        if (error || !admin) {
+            await supabaseClient.auth.signOut();
+            showLogin();
+            message.textContent = "هذا الحساب ليس مديرًا.";
+            return;
+        }
+
+        loginSection.classList.add("hidden");
+        dashboard.classList.remove("hidden");
+
+        loadAdminFiles();
+    }
+
+    function showLogin() {
+        loginSection.classList.remove("hidden");
+        dashboard.classList.add("hidden");
+    }
+
+    document.getElementById("login-form")
+        .addEventListener("submit", async function(event) {
+
+            event.preventDefault();
+
+            const email = document.getElementById("email").value;
+            const password = document.getElementById("password").value;
+
+            message.textContent = "جاري تسجيل الدخول...";
+
+            const { error } = await supabaseClient.auth
+                .signInWithPassword({ email, password });
+
+            if (error) {
+                message.textContent = error.message;
+                return;
+            }
+
+            await checkAdmin();
+        });
+
+    async function loadAdminFiles() {
+
+        filesContainer.textContent = "جاري تحميل الملفات...";
+
+        const { data, error } = await supabaseClient
+            .from("files")
+            .select("*")
+            .order("created_at", { ascending: false });
+
+        if (error) {
+            filesContainer.textContent = "حدث خطأ أثناء تحميل الملفات";
+            console.error(error);
+            return;
+        }
+
+        filesContainer.innerHTML = "";
+
+        if (!data || data.length === 0) {
+            filesContainer.textContent = "لا توجد ملفات حتى الآن";
+            return;
+        }
+
+        data.forEach(file => {
+
+            const item = document.createElement("div");
+            item.className = "file-item";
+
+            const title = document.createElement("h3");
+            title.textContent = file.title;
+
+            const description = document.createElement("p");
+            description.textContent = file.description || "";
+
+            const version = document.createElement("p");
+            version.textContent = "Version " + (file.version || "1.0");
+
+            const editButton = document.createElement("button");
+            editButton.textContent = "تعديل";
+            editButton.addEventListener("click", () => editFile(file));
+
+            const deleteButton = document.createElement("button");
+            deleteButton.textContent = "حذف";
+            deleteButton.className = "delete";
+            deleteButton.addEventListener("click", () => deleteFile(file.id));
+
+            item.append(title, description, version, editButton, deleteButton);
+            filesContainer.appendChild(item);
+
+        });
+    }
+
+    form.addEventListener("submit", async function(event) {
+
+        event.preventDefault();
+
+        const file = {
+            title: document.getElementById("title").value.trim(),
+            description: document.getElementById("description").value.trim(),
+            version: document.getElementById("version").value.trim() || "1.0",
+            linkjust_url: document.getElementById("linkjust_url").value.trim()
+        };
+
+        const button = document.getElementById("save-button");
+        button.disabled = true;
+
+        let result;
+
+        if (editingId) {
+
+            result = await supabaseClient
+                .from("files")
+                .update(file)
+                .eq("id", editingId);
+
+        } else {
+
+            result = await supabaseClient
+                .from("files")
+                .insert([file]);
+
+        }
+
+        button.disabled = false;
+
+        if (result.error) {
+            message.textContent = "حدث خطأ: " + result.error.message;
+            return;
+        }
+
+        message.textContent = editingId
+            ? "تم تعديل الملف بنجاح!"
+            : "تمت إضافة الملف بنجاح!";
+
+        resetForm();
+        loadAdminFiles();
+
+    });
+
+    function editFile(file) {
+
+        editingId = file.id;
+
+        document.getElementById("title").value = file.title;
+        document.getElementById("description").value = file.description || "";
+        document.getElementById("version").value = file.version || "";
+        document.getElementById("linkjust_url").value = file.linkjust_url;
+
+        document.getElementById("save-button").textContent = "حفظ التعديلات";
+        document.getElementById("cancel-edit").classList.remove("hidden");
+
+        message.textContent = "أنت تعدّل الآن: " + file.title;
+
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    async function deleteFile(id) {
+
+        if (!confirm("هل أنت متأكد من حذف هذا الملف؟")) {
+            return;
+        }
+
+        const { error } = await supabaseClient
+            .from("files")
+            .delete()
+            .eq("id", id);
+
+        if (error) {
+            message.textContent = "حدث خطأ أثناء الحذف: " + error.message;
+            return;
+        }
+
+        message.textContent = "تم حذف الملف بنجاح!";
+        loadAdminFiles();
+    }
+
+    function resetForm() {
+
+        form.reset();
+        editingId = null;
+
+        document.getElementById("save-button").textContent = "إضافة الملف";
+        document.getElementById("cancel-edit").classList.add("hidden");
+    }
+
+    document.getElementById("cancel-edit")
+        .addEventListener("click", resetForm);
+
+    document.getElementById("logout-button")
+        .addEventListener("click", async function() {
+
+            await supabaseClient.auth.signOut();
+
+            resetForm();
+            showLogin();
+
+        });
+
+    checkAdmin();
+
+</script>
+
+</body>
+</html>
